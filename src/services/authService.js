@@ -108,8 +108,11 @@ async function register(input, meta) {
 
 async function login(input, meta) {
   const settings = await Setting.getApp();
-  const phone = normalizePhone(input.phone);
-  const user = await User.findOne({ phone }).select(
+  const byEmail = Boolean(input.email);
+  const query = byEmail
+    ? { email: String(input.email).toLowerCase() }
+    : { phone: normalizePhone(input.phone) };
+  const user = await User.findOne(query).select(
     '+passwordHash +failedLoginAttempts +lockUntil +tokenVersion +lastLoginIp'
   );
   const hash = user ? user.passwordHash : await getDummyHash();
@@ -130,7 +133,7 @@ async function login(input, meta) {
       }
       await user.save();
     }
-    throw new ApiError(401, 'Invalid phone or password', 'INVALID_CREDENTIALS');
+    throw new ApiError(401, byEmail ? 'Invalid email or password' : 'Invalid phone or password', 'INVALID_CREDENTIALS');
   }
 
   if (user.status !== 'active') {

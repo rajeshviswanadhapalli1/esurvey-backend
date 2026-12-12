@@ -20,9 +20,10 @@ const register = Joi.object({
 });
 
 const login = Joi.object({
-  phone: phone.required(),
+  phone,
+  email: Joi.string().trim().lowercase().email().max(120),
   password: Joi.string().min(1).max(72).required(),
-});
+}).or('phone', 'email');
 
 const refresh = Joi.object({
   refreshToken: Joi.string().min(20).max(500),
