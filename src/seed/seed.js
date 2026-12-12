@@ -23,43 +23,82 @@ const MOVIES = [
   { title: 'Barbie', releaseYear: 2023, genre: 'Comedy', description: 'Demo catalog item for movie polls.' },
 ];
 
+async function unusedPhone(userId) {
+  const stem = `8${String(userId).replace(/[^a-f0-9]/gi, '').slice(-9)}`.padEnd(10, '0');
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    const suffix = attempt === 0 ? '' : String(attempt);
+    const phone = `${stem}${suffix}`.slice(0, 15);
+    const taken = await User.exists({ phone });
+    if (!taken) return phone;
+  }
+  return `${Date.now()}`.slice(0, 15);
+}
+
 async function migrateUsersForPhoneAuth() {
-  // Older accounts may have blank phones; unique phone index needs values.
+  await User.updateMany({ email: '' }, { $unset: { email: 1 } });
+
   const missing = await User.find({
     $or: [{ phone: { $exists: false } }, { phone: null }, { phone: '' }],
   }).select('_id');
   for (const row of missing) {
-    const generated = `9${String(row._id).replace(/[^a-f0-9]/gi, '').slice(-9)}`.padEnd(10, '0');
-    await User.updateOne({ _id: row._id }, { $set: { phone: generated.slice(0, 15) } });
+    const phone = await unusedPhone(row._id);
+    await User.updateOne({ _id: row._id }, { $set: { phone } });
   }
 
-  // Drop legacy non-sparse email unique index if present so optional emails work.
+  const duplicatePhones = await User.aggregate([
+    { $match: { phone: { $nin: [null, ''] } } },
+    { $sort: { createdAt: 1 } },
+    { $group: { _id: '$phone', ids: { $push: '$_id' }, count: { $sum: 1 } } },
+    { $match: { count: { $gt: 1 } } },
+  ]);
+  for (const group of duplicatePhones) {
+    const extras = group.ids.slice(1);
+    for (const id of extras) {
+      const phone = await unusedPhone(id);
+      await User.updateOne({ _id: id }, { $set: { phone } });
+    }
+    if (extras.length) {
+      console.log(`Resolved ${extras.length} duplicate phone account(s)`);
+    }
+  }
+
+  const duplicateEmails = await User.aggregate([
+    { $match: { email: { $nin: [null, ''] } } },
+    { $sort: { createdAt: 1 } },
+    { $group: { _id: '$email', ids: { $push: '$_id' }, count: { $sum: 1 } } },
+    { $match: { count: { $gt: 1 } } },
+  ]);
+  for (const group of duplicateEmails) {
+    const extras = group.ids.slice(1);
+    if (extras.length) {
+      await User.updateMany({ _id: { $in: extras } }, { $unset: { email: 1 } });
+    }
+  }
+
   try {
     const indexes = await User.collection.indexes();
     const emailIdx = indexes.find(
       (idx) => idx.key && idx.key.email === 1 && idx.unique && !idx.sparse
     );
-    if (emailIdx?.name) {
-      await User.collection.dropIndex(emailIdx.name);
-    }
+    if (emailIdx?.name) await User.collection.dropIndex(emailIdx.name);
   } catch (error) {
     if (error?.codeName !== 'IndexNotFound') {
-      console.warn('Email index migration skipped:', error.message || error);
+      console.warn('Email index migration skipped');
     }
   }
 }
 
 async function ensureIndexes() {
+  const models = [User, Category, Movie, Poll, Vote, Setting, RefreshToken];
   await migrateUsersForPhoneAuth();
-  await Promise.all([
-    User.init(),
-    Category.init(),
-    Movie.init(),
-    Poll.init(),
-    Vote.init(),
-    Setting.init(),
-    RefreshToken.init(),
-  ]);
+  try {
+    await Promise.all(models.map((model) => model.syncIndexes()));
+  } catch (error) {
+    const duplicate = error && (error.code === 11000 || String(error.message).includes('E11000'));
+    if (!duplicate) throw error;
+    await migrateUsersForPhoneAuth();
+    await Promise.all(models.map((model) => model.syncIndexes()));
+  }
 }
 
 async function ensureAdmin() {
@@ -91,6 +130,11 @@ async function ensureAdmin() {
     dirty = true;
   }
   if (!existing.phone || existing.phone !== phone) {
+    const taken = await User.findOne({ phone, _id: { $ne: existing._id } }).select('_id');
+    if (taken) {
+      taken.phone = await unusedPhone(taken._id);
+      await taken.save();
+    }
     existing.phone = phone;
     dirty = true;
   }
