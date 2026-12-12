@@ -1,0 +1,144 @@
+const bcrypt = require('bcryptjs');
+const env = require('../config/env');
+const connectDB = require('../config/db');
+const { safeMessage } = require('../config/db');
+const User = require('../models/User');
+const Category = require('../models/Category');
+const Movie = require('../models/Movie');
+const Poll = require('../models/Poll');
+const Vote = require('../models/Vote');
+const Setting = require('../models/Setting');
+const RefreshToken = require('../models/RefreshToken');
+
+const CATEGORIES = [
+  { name: 'Politics', slug: 'politics', icon: 'landmark', color: '#3B82F6', sortOrder: 1 },
+  { name: 'Movies', slug: 'movies', icon: 'clapperboard', color: '#8B5CF6', sortOrder: 2 },
+  { name: 'General', slug: 'general', icon: 'messages', color: '#22C55E', sortOrder: 3 },
+  { name: 'Trending', slug: 'trending', icon: 'flame', color: '#F59E0B', sortOrder: 4 },
+];
+
+const MOVIES = [
+  { title: 'Dune: Part Two', releaseYear: 2024, genre: 'Science Fiction', description: 'Demo catalog item for movie polls.' },
+  { title: 'Oppenheimer', releaseYear: 2023, genre: 'Drama', description: 'Demo catalog item for movie polls.' },
+  { title: 'Barbie', releaseYear: 2023, genre: 'Comedy', description: 'Demo catalog item for movie polls.' },
+];
+
+async function ensureIndexes() {
+  await Promise.all([
+    User.init(),
+    Category.init(),
+    Movie.init(),
+    Poll.init(),
+    Vote.init(),
+    Setting.init(),
+    RefreshToken.init(),
+  ]);
+}
+
+async function ensureAdmin() {
+  const email = env.adminEmail;
+  const existing = await User.findOne({ email });
+  if (existing) return existing;
+  return User.create({
+    name: env.adminName,
+    email,
+    passwordHash: await bcrypt.hash(env.adminPassword, env.bcryptRounds),
+    role: 'admin',
+    status: 'active',
+    tokenVersion: 0,
+  });
+}
+
+async function ensureCategories() {
+  for (const category of CATEGORIES) {
+    await Category.updateOne({ slug: category.slug }, { $setOnInsert: category }, { upsert: true });
+  }
+}
+
+async function ensureMovies(adminId) {
+  for (const movie of MOVIES) {
+    await Movie.updateOne(
+      { title: movie.title },
+      { $setOnInsert: { ...movie, isActive: true, createdBy: adminId } },
+      { upsert: true }
+    );
+  }
+}
+
+async function ensureDemoPolls(adminId) {
+  const settings = await Setting.findOne({ singleton: 'app' });
+  if (settings.demoSeeded) return;
+
+  const politics = await Category.findOne({ slug: 'politics' });
+  const movies = await Category.findOne({ slug: 'movies' });
+  const dune = await Movie.findOne({ title: 'Dune: Part Two' });
+  const oppenheimer = await Movie.findOne({ title: 'Oppenheimer' });
+  const barbie = await Movie.findOne({ title: 'Barbie' });
+  const now = Date.now();
+
+  const samples = [
+    {
+      title: 'Who will be the next Prime Minister?',
+      description: 'Demo politics poll. Voting stays open only inside the time limit.',
+      category: politics._id,
+      startsAt: new Date(now - 60 * 60 * 1000),
+      endsAt: new Date(now + 7 * 24 * 60 * 60 * 1000),
+      options: [
+        { label: 'Narendra Modi', votes: 0 },
+        { label: 'Rahul Gandhi', votes: 0 },
+        { label: 'Others', votes: 0 },
+      ],
+    },
+    {
+      title: 'Which movie do you prefer this year?',
+      description: 'Demo movie poll. Voting stays open only inside the time limit.',
+      category: movies._id,
+      startsAt: new Date(now - 60 * 60 * 1000),
+      endsAt: new Date(now + 3 * 24 * 60 * 60 * 1000),
+      options: [
+        { label: dune.title, movie: dune._id, votes: 0 },
+        { label: oppenheimer.title, movie: oppenheimer._id, votes: 0 },
+        { label: barbie.title, movie: barbie._id, votes: 0 },
+      ],
+    },
+  ];
+
+  for (const sample of samples) {
+    const exists = await Poll.findOne({ title: sample.title });
+    if (exists) continue;
+    await Poll.create({
+      ...sample,
+      published: true,
+      showLiveResults: true,
+      allowVoteChange: false,
+      createdBy: adminId,
+    });
+  }
+
+  settings.demoSeeded = true;
+  await settings.save();
+}
+
+async function seed() {
+  await ensureIndexes();
+  let settings = await Setting.findOne({ singleton: 'app' });
+  if (!settings) settings = await Setting.create({ singleton: 'app' });
+  const admin = await ensureAdmin();
+  await ensureCategories();
+  await ensureMovies(admin._id);
+  await ensureDemoPolls(admin._id);
+  Setting.clearCache();
+  console.log('Seed complete');
+}
+
+if (require.main === module) {
+  connectDB()
+    .then(() => seed())
+    .then(() => process.exit(0))
+    .catch((error) => {
+      console.error(safeMessage(error));
+      process.exit(1);
+    });
+}
+
+module.exports = { seed };
