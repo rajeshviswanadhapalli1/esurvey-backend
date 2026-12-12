@@ -14,6 +14,7 @@ const pollSchema = new mongoose.Schema(
   {
     title: { type: String, required: true, trim: true, maxlength: 180 },
     description: { type: String, default: '', maxlength: 2000 },
+    language: { type: String, enum: ['en', 'hi', 'te'], default: 'en', index: true },
     category: { type: mongoose.Schema.Types.ObjectId, ref: 'Category', required: true, index: true },
     coverImage: { type: String, default: '' },
     options: {

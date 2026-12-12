@@ -1,6 +1,7 @@
 const mongoose = require('mongoose');
 const ApiError = require('../utils/ApiError');
 const { absoluteUrl, escapeRegex, pageMeta, sanitizeImageRef } = require('../utils/http');
+const { assertLanguageText } = require('../utils/language');
 const { getPhase, percentages, activeFilter } = require('../utils/poll');
 const Poll = require('../models/Poll');
 const Vote = require('../models/Vote');
@@ -11,6 +12,15 @@ const Notification = require('../models/Notification');
 
 const MIN_WINDOW_MS = 5 * 60 * 1000;
 const MAX_WINDOW_MS = 366 * 24 * 60 * 60 * 1000;
+
+function assertPollCopy(language, title, description, options) {
+  const code = language || 'en';
+  assertLanguageText(title, code, 'The question');
+  assertLanguageText(description, code, 'The description');
+  (options || []).forEach((option, index) => {
+    assertLanguageText(option.label, code, `Choice ${index + 1}`);
+  });
+}
 
 function assertWindow(startsAt, endsAt) {
   const start = new Date(startsAt).getTime();
@@ -56,6 +66,7 @@ function serializePoll(poll, { vote = null, isAdmin = false } = {}) {
     id: poll._id,
     title: poll.title,
     description: poll.description || '',
+    language: poll.language || 'en',
     category,
     coverImage: absoluteUrl(poll.coverImage),
     phase,
@@ -362,6 +373,7 @@ async function vote(pollId, user, optionId) {
 
 async function createPoll(input, adminId) {
   assertWindow(input.startsAt, input.endsAt);
+  assertPollCopy(input.language, input.title, input.description, input.options);
   const category = await Category.findById(input.categoryId);
   if (!category) throw new ApiError(404, 'Category not found', 'NOT_FOUND');
 
@@ -376,6 +388,7 @@ async function createPoll(input, adminId) {
   const poll = await Poll.create({
     title: input.title,
     description: input.description || '',
+    language: input.language || 'en',
     category: category._id,
     coverImage,
     options: await buildOptions(input.options),
@@ -411,6 +424,7 @@ async function updatePoll(id, input) {
     poll.category = category._id;
   }
 
+  if (input.language !== undefined) poll.language = input.language;
   if (input.title !== undefined) poll.title = input.title;
   if (input.description !== undefined) poll.description = input.description;
   if (input.published !== undefined) poll.published = input.published;
@@ -447,6 +461,7 @@ async function updatePoll(id, input) {
     poll.options = await buildOptions(input.options);
   }
 
+  assertPollCopy(poll.language, poll.title, poll.description, poll.options);
   await poll.save();
   return getPoll(poll._id, { _id: poll.createdBy, role: 'admin' }, true);
 }

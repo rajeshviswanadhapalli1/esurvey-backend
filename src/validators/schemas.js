@@ -67,9 +67,12 @@ const option = Joi.object({
   movieId: objectId,
 });
 
+const pollLanguage = Joi.string().valid('en', 'hi', 'te').default('en');
+
 const createPoll = Joi.object({
   title: Joi.string().trim().min(5).max(180).required(),
   description: Joi.string().trim().max(2000).allow(''),
+  language: pollLanguage,
   categoryId: objectId.required(),
   coverImage: Joi.string().trim().max(500).allow('', null),
   startsAt: Joi.date().iso().required(),
@@ -83,6 +86,7 @@ const createPoll = Joi.object({
 const updatePoll = Joi.object({
   title: Joi.string().trim().min(5).max(180),
   description: Joi.string().trim().max(2000).allow(''),
+  language: Joi.string().valid('en', 'hi', 'te'),
   categoryId: objectId,
   coverImage: Joi.string().trim().max(500).allow('', null),
   startsAt: Joi.date().iso(),
