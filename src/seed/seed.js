@@ -37,16 +37,28 @@ async function ensureIndexes() {
 
 async function ensureAdmin() {
   const email = env.adminEmail;
-  const existing = await User.findOne({ email });
-  if (existing) return existing;
-  return User.create({
-    name: env.adminName,
-    email,
-    passwordHash: await bcrypt.hash(env.adminPassword, env.bcryptRounds),
-    role: 'admin',
-    status: 'active',
-    tokenVersion: 0,
-  });
+  const existing = await User.findOne({ email }).select('+passwordHash +failedLoginAttempts +lockUntil');
+  if (!existing) {
+    return User.create({
+      name: env.adminName,
+      email,
+      passwordHash: await bcrypt.hash(env.adminPassword, env.bcryptRounds),
+      role: 'admin',
+      status: 'active',
+      tokenVersion: 0,
+    });
+  }
+
+  const matches = await bcrypt.compare(env.adminPassword, existing.passwordHash);
+  if (!matches || existing.role !== 'admin' || existing.status !== 'active') {
+    existing.passwordHash = await bcrypt.hash(env.adminPassword, env.bcryptRounds);
+    existing.role = 'admin';
+    existing.status = 'active';
+    existing.failedLoginAttempts = 0;
+    existing.lockUntil = null;
+    await existing.save();
+  }
+  return existing;
 }
 
 async function ensureCategories() {

@@ -1,9 +1,6 @@
 const express = require('express');
 const helmet = require('helmet');
-const cors = require('cors');
 const cookieParser = require('cookie-parser');
-const env = require('./config/env');
-const ApiError = require('./utils/ApiError');
 const { sanitize } = require('./utils/sanitize');
 const { globalLimiter } = require('./middleware/security');
 const { errorHandler, notFound } = require('./middleware/errorHandler');
@@ -20,19 +17,24 @@ function createApp() {
     crossOriginEmbedderPolicy: false,
   }));
 
-  app.use(cors({
-    origin(origin, callback) {
-      if (!origin || env.corsOrigins.includes(origin)) {
-        callback(null, true);
-        return;
-      }
-      callback(new ApiError(403, 'Origin not allowed', 'FORBIDDEN'));
-    },
-    credentials: true,
-    methods: ['GET', 'POST', 'PATCH', 'DELETE'],
-    allowedHeaders: ['Content-Type', 'Authorization'],
-    maxAge: 600,
-  }));
+  app.use((req, res, next) => {
+    const origin = req.get('origin');
+    if (origin) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Access-Control-Allow-Credentials', 'true');
+      res.setHeader('Vary', 'Origin');
+    } else {
+      res.setHeader('Access-Control-Allow-Origin', '*');
+    }
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+    res.setHeader(
+      'Access-Control-Allow-Headers',
+      req.get('access-control-request-headers') || 'Content-Type, Authorization, Accept, Origin, X-Requested-With'
+    );
+    res.setHeader('Access-Control-Max-Age', '86400');
+    if (req.method === 'OPTIONS') return res.sendStatus(204);
+    return next();
+  });
 
   app.use(cookieParser());
   app.use(express.json({ limit: '100kb' }));

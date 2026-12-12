@@ -46,15 +46,6 @@ if (jwtAccessSecret === jwtRefreshSecret) {
 }
 assertStrongPassword('ADMIN_PASSWORD', adminPassword);
 
-const corsOrigins = (process.env.CORS_ORIGINS || '')
-  .split(',')
-  .map((origin) => origin.trim())
-  .filter(Boolean);
-
-if (corsOrigins.includes('*')) {
-  throw new Error('CORS_ORIGINS cannot contain a wildcard');
-}
-
 const env = {
   nodeEnv,
   isProduction: nodeEnv === 'production',
@@ -66,7 +57,6 @@ const env = {
   accessTtlSeconds: integer('JWT_ACCESS_TTL_SECONDS', 900, 60, 3600),
   refreshDays: integer('JWT_REFRESH_EXPIRES_DAYS', 90, 1, 365),
   bcryptRounds: integer('BCRYPT_ROUNDS', 12, 12, 15),
-  corsOrigins,
   cookieSecure: process.env.COOKIE_SECURE === 'true' || nodeEnv === 'production',
   adminName: process.env.ADMIN_NAME || 'Admin',
   adminEmail: required('ADMIN_EMAIL').toLowerCase(),
