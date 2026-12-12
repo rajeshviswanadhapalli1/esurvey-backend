@@ -60,8 +60,13 @@ const env = {
   cookieSecure: process.env.COOKIE_SECURE === 'true' || nodeEnv === 'production',
   adminName: process.env.ADMIN_NAME || 'Admin',
   adminEmail: required('ADMIN_EMAIL').toLowerCase(),
+  adminPhone: (process.env.ADMIN_PHONE || '9000000000').replace(/\s+/g, ''),
   adminPassword,
 };
+
+if (!/^\+?[0-9]{10,15}$/.test(env.adminPhone)) {
+  throw new Error('ADMIN_PHONE must be 10–15 digits (optional +)');
+}
 
 if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(env.adminEmail)) {
   throw new Error('ADMIN_EMAIL must be a valid email');

@@ -23,7 +23,34 @@ const MOVIES = [
   { title: 'Barbie', releaseYear: 2023, genre: 'Comedy', description: 'Demo catalog item for movie polls.' },
 ];
 
+async function migrateUsersForPhoneAuth() {
+  // Older accounts may have blank phones; unique phone index needs values.
+  const missing = await User.find({
+    $or: [{ phone: { $exists: false } }, { phone: null }, { phone: '' }],
+  }).select('_id');
+  for (const row of missing) {
+    const generated = `9${String(row._id).replace(/[^a-f0-9]/gi, '').slice(-9)}`.padEnd(10, '0');
+    await User.updateOne({ _id: row._id }, { $set: { phone: generated.slice(0, 15) } });
+  }
+
+  // Drop legacy non-sparse email unique index if present so optional emails work.
+  try {
+    const indexes = await User.collection.indexes();
+    const emailIdx = indexes.find(
+      (idx) => idx.key && idx.key.email === 1 && idx.unique && !idx.sparse
+    );
+    if (emailIdx?.name) {
+      await User.collection.dropIndex(emailIdx.name);
+    }
+  } catch (error) {
+    if (error?.codeName !== 'IndexNotFound') {
+      console.warn('Email index migration skipped:', error.message || error);
+    }
+  }
+}
+
 async function ensureIndexes() {
+  await migrateUsersForPhoneAuth();
   await Promise.all([
     User.init(),
     Category.init(),
@@ -37,11 +64,15 @@ async function ensureIndexes() {
 
 async function ensureAdmin() {
   const email = env.adminEmail;
-  const existing = await User.findOne({ email }).select('+passwordHash +failedLoginAttempts +lockUntil');
+  const phone = env.adminPhone;
+  const existing = await User.findOne({
+    $or: [{ email }, { phone }],
+  }).select('+passwordHash +failedLoginAttempts +lockUntil');
   if (!existing) {
     return User.create({
       name: env.adminName,
       email,
+      phone,
       passwordHash: await bcrypt.hash(env.adminPassword, env.bcryptRounds),
       role: 'admin',
       status: 'active',
@@ -50,14 +81,24 @@ async function ensureAdmin() {
   }
 
   const matches = await bcrypt.compare(env.adminPassword, existing.passwordHash);
+  let dirty = false;
   if (!matches || existing.role !== 'admin' || existing.status !== 'active') {
     existing.passwordHash = await bcrypt.hash(env.adminPassword, env.bcryptRounds);
     existing.role = 'admin';
     existing.status = 'active';
     existing.failedLoginAttempts = 0;
     existing.lockUntil = null;
-    await existing.save();
+    dirty = true;
   }
+  if (!existing.phone || existing.phone !== phone) {
+    existing.phone = phone;
+    dirty = true;
+  }
+  if (!existing.email) {
+    existing.email = email;
+    dirty = true;
+  }
+  if (dirty) await existing.save();
   return existing;
 }
 

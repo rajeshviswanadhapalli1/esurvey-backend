@@ -14,13 +14,13 @@ const phone = Joi.string().trim().pattern(/^\+?[0-9]{10,15}$/);
 
 const register = Joi.object({
   name: name.required(),
-  email: Joi.string().trim().lowercase().email().max(120).required(),
+  phone: phone.required(),
   password: password.required(),
-  phone: phone.allow(''),
+  email: Joi.string().trim().lowercase().email().max(120).allow('', null),
 });
 
 const login = Joi.object({
-  email: Joi.string().trim().lowercase().email().max(120).required(),
+  phone: phone.required(),
   password: Joi.string().min(1).max(72).required(),
 });
 
@@ -35,7 +35,8 @@ const changePassword = Joi.object({
 
 const updateProfile = Joi.object({
   name,
-  phone: phone.allow(''),
+  phone,
+  email: Joi.string().trim().lowercase().email().max(120).allow(''),
 }).min(1);
 
 const idParam = Joi.object({

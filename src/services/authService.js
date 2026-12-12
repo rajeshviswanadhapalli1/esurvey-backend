@@ -50,6 +50,10 @@ async function issueSession(user, meta) {
   };
 }
 
+function normalizePhone(value) {
+  return String(value || '').replace(/[^\d+]/g, '').trim();
+}
+
 async function register(input, meta) {
   const settings = await Setting.getApp();
   if (settings.maintenanceMode) {
@@ -59,13 +63,28 @@ async function register(input, meta) {
     throw new ApiError(403, 'New registrations are closed', 'REGISTRATION_CLOSED');
   }
 
-  const existing = await User.findOne({ email: input.email });
-  if (existing) throw new ApiError(409, 'An account with this email already exists', 'EMAIL_IN_USE');
+  const phone = normalizePhone(input.phone);
+  if (!/^\+?[0-9]{10,15}$/.test(phone)) {
+    throw new ApiError(422, 'Enter a valid phone number', 'VALIDATION_ERROR');
+  }
+
+  const phoneTaken = await User.findOne({ phone });
+  if (phoneTaken) {
+    throw new ApiError(409, 'An account with this phone already exists', 'PHONE_IN_USE');
+  }
+
+  const email = input.email ? String(input.email).trim().toLowerCase() : '';
+  if (email) {
+    const emailTaken = await User.findOne({ email });
+    if (emailTaken) {
+      throw new ApiError(409, 'An account with this email already exists', 'EMAIL_IN_USE');
+    }
+  }
 
   const created = await User.create({
     name: input.name,
-    email: input.email,
-    phone: input.phone || '',
+    ...(email ? { email } : {}),
+    phone,
     passwordHash: await bcrypt.hash(input.password, env.bcryptRounds),
     role: 'user',
     status: 'active',
@@ -89,7 +108,10 @@ async function register(input, meta) {
 
 async function login(input, meta) {
   const settings = await Setting.getApp();
-  const user = await User.findOne({ email: input.email }).select('+passwordHash +failedLoginAttempts +lockUntil +tokenVersion +lastLoginIp');
+  const phone = normalizePhone(input.phone);
+  const user = await User.findOne({ phone }).select(
+    '+passwordHash +failedLoginAttempts +lockUntil +tokenVersion +lastLoginIp'
+  );
   const hash = user ? user.passwordHash : await getDummyHash();
   const locked = Boolean(user && user.lockUntil && user.lockUntil > new Date());
   const matches = await bcrypt.compare(input.password, hash);
@@ -108,7 +130,7 @@ async function login(input, meta) {
       }
       await user.save();
     }
-    throw new ApiError(401, 'Invalid email or password', 'INVALID_CREDENTIALS');
+    throw new ApiError(401, 'Invalid phone or password', 'INVALID_CREDENTIALS');
   }
 
   if (user.status !== 'active') {
@@ -238,7 +260,29 @@ async function updateProfile(userId, input) {
   const user = await User.findById(userId);
   if (!user) throw new ApiError(401, 'Session ended. Please log in again.', 'SESSION_REVOKED');
   if (input.name) user.name = input.name;
-  if (input.phone !== undefined) user.phone = input.phone;
+  if (input.phone !== undefined) {
+    const phone = normalizePhone(input.phone);
+    if (!/^\+?[0-9]{10,15}$/.test(phone)) {
+      throw new ApiError(422, 'Enter a valid phone number', 'VALIDATION_ERROR');
+    }
+    const taken = await User.findOne({ phone, _id: { $ne: userId } });
+    if (taken) {
+      throw new ApiError(409, 'An account with this phone already exists', 'PHONE_IN_USE');
+    }
+    user.phone = phone;
+  }
+  if (input.email !== undefined) {
+    const email = String(input.email || '').trim().toLowerCase();
+    if (email) {
+      const taken = await User.findOne({ email, _id: { $ne: userId } });
+      if (taken) {
+        throw new ApiError(409, 'An account with this email already exists', 'EMAIL_IN_USE');
+      }
+      user.email = email;
+    } else {
+      user.email = undefined;
+    }
+  }
   await user.save();
   return user;
 }

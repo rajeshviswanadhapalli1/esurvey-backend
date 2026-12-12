@@ -8,11 +8,13 @@ const { saveImage, removeUpload } = require('../middleware/upload');
 const COOKIE = 'esurvey_refresh';
 
 function cookieOptions() {
+  const secure = env.cookieSecure;
   return {
     httpOnly: true,
-    secure: env.cookieSecure,
-    sameSite: env.cookieSecure ? 'none' : 'lax',
+    secure,
+    sameSite: secure ? 'none' : 'lax',
     path: '/api/v1/auth',
+    ...(secure ? { partitioned: true } : {}),
   };
 }
 

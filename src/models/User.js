@@ -3,11 +3,28 @@ const mongoose = require('mongoose');
 const userSchema = new mongoose.Schema(
   {
     name: { type: String, required: true, trim: true, maxlength: 60 },
-    email: { type: String, required: true, unique: true, lowercase: true, trim: true, maxlength: 120 },
+    // Email optional for voters (phone is the login id). Sparse unique keeps admin emails.
+    email: {
+      type: String,
+      required: false,
+      unique: true,
+      sparse: true,
+      lowercase: true,
+      trim: true,
+      maxlength: 120,
+      default: undefined,
+    },
     passwordHash: { type: String, required: true, select: false },
     role: { type: String, enum: ['user', 'admin'], default: 'user', index: true },
     status: { type: String, enum: ['active', 'blocked'], default: 'active', index: true },
-    phone: { type: String, default: '', maxlength: 20 },
+    phone: {
+      type: String,
+      required: true,
+      unique: true,
+      trim: true,
+      maxlength: 20,
+      index: true,
+    },
     avatar: { type: String, default: '' },
     tokenVersion: { type: Number, default: 0, select: false },
     failedLoginAttempts: { type: Number, default: 0, select: false },

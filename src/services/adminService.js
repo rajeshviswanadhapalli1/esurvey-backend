@@ -199,7 +199,7 @@ async function listUsers(query) {
   if (query.status) filter.status = query.status;
   if (query.q) {
     const regex = new RegExp(escapeRegex(query.q), 'i');
-    filter.$or = [{ name: regex }, { email: regex }];
+    filter.$or = [{ name: regex }, { email: regex }, { phone: regex }];
   }
   const skip = (query.page - 1) * query.limit;
   const [total, users] = await Promise.all([
@@ -299,7 +299,7 @@ async function search(q) {
   const regex = new RegExp(escapeRegex(q), 'i');
   const [polls, users, movies] = await Promise.all([
     Poll.find({ title: regex }).sort({ createdAt: -1 }).limit(5).populate('category', 'name'),
-    User.find({ $or: [{ name: regex }, { email: regex }] }).sort({ createdAt: -1 }).limit(5),
+    User.find({ $or: [{ name: regex }, { email: regex }, { phone: regex }] }).sort({ createdAt: -1 }).limit(5),
     Movie.find({ title: regex }).sort({ createdAt: -1 }).limit(5),
   ]);
   return {
